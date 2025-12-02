@@ -275,13 +275,77 @@ router.get('/:id/download', protect, downloadLimiter, async (req, res) => {
     const zipFilename = `${collection.name.replace(/[^a-z0-9]/gi, '_')}_${Date.now()}.zip`;
     const zipPath = path.join(zipDir, zipFilename);
 
+    const uploadPath = process.env.UPLOAD_PATH || './uploads';
+    const imagesDir = path.join(uploadPath, 'images');
+
+    // Helper function to get full path from image path
+    const getFullImagePath = (imgPath) => {
+      if (!imgPath) return null;
+
+      // If path is already absolute, use it
+      if (path.isAbsolute(imgPath)) {
+        return path.normalize(imgPath);
+      }
+
+      // Remove leading slashes and normalize
+      const cleanPath = imgPath.replace(/^\/+/, '').replace(/\\/g, '/');
+
+      // If path starts with 'uploads/' or 'images/', remove that prefix
+      let relativePath = cleanPath;
+      if (cleanPath.startsWith('uploads/')) {
+        relativePath = cleanPath.replace(/^uploads\//, '');
+      } else if (cleanPath.startsWith('images/')) {
+        relativePath = cleanPath.replace(/^images\//, '');
+      }
+
+      // Try images directory first (most common case)
+      let fullPath = path.join(imagesDir, relativePath);
+      if (fs.existsSync(fullPath)) {
+        return path.normalize(fullPath);
+      }
+
+      // Try uploads root
+      fullPath = path.join(uploadPath, relativePath);
+      if (fs.existsSync(fullPath)) {
+        return path.normalize(fullPath);
+      }
+
+      // Try as direct relative path
+      fullPath = path.join(uploadPath, cleanPath);
+      if (fs.existsSync(fullPath)) {
+        return path.normalize(fullPath);
+      }
+
+      // Last resort: try with just the filename in images directory
+      const filename = path.basename(cleanPath);
+      fullPath = path.join(imagesDir, filename);
+      if (fs.existsSync(fullPath)) {
+        return path.normalize(fullPath);
+      }
+
+      return null;
+    };
+
+    // Filter and map images with proper path handling
     const imagePaths = collection.images
-      .filter(img => img.path && fs.existsSync(img.path))
-      .map(img => img.path);
+      .map(img => {
+        if (!img || !img.path) return null;
+        return getFullImagePath(img.path);
+      })
+      .filter(fullPath => fullPath !== null && fs.existsSync(fullPath));
 
     if (imagePaths.length === 0) {
+      console.error('No valid images found for collection:', collection._id);
+      console.error('Collection images count:', collection.images?.length || 0);
+      if (collection.images && collection.images.length > 0) {
+        console.error('Sample image paths:', collection.images.slice(0, 3).map(img => img?.path));
+        console.error('Upload path:', uploadPath);
+        console.error('Images dir:', imagesDir);
+      }
       return res.status(400).json({ message: 'لا توجد صور صالحة للتحميل' });
     }
+
+    console.log(`Found ${imagePaths.length} valid images out of ${collection.images?.length || 0} total images`);
 
     await generateZip(imagePaths, zipPath);
 
