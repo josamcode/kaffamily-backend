@@ -245,6 +245,23 @@ router.delete('/:id', protect, async (req, res) => {
   }
 });
 
+// Increment download count
+router.post('/:id/download-count', protect, async (req, res) => {
+  try {
+    const collection = await Collection.findById(req.params.id);
+    if (!collection) {
+      return res.status(404).json({ message: 'المجموعة غير موجودة' });
+    }
+
+    collection.downloadCount += 1;
+    await collection.save();
+
+    res.json({ message: 'تم تحديث عداد التحميل', downloadCount: collection.downloadCount });
+  } catch (error) {
+    res.status(500).json({ message: 'خطأ في تحديث عداد التحميل' });
+  }
+});
+
 // Download collection as ZIP
 router.get('/:id/download', protect, downloadLimiter, async (req, res) => {
   try {
